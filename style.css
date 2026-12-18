@@ -164,3 +164,5 @@ input[type=text],input[type=password]{letter-spacing:normal}
 .cell .only{font-size:11px;font-weight:800;color:var(--cold);background:var(--cold-soft);border-radius:99px;padding:0 8px;margin-top:2px}
 .seg label.off span{opacity:.35;text-decoration:line-through}
 .seg label.off input{pointer-events:none}
+
+button,.chip,.cell,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}

@@ -27,7 +27,7 @@
     orders: [], menu: new Map(), got: false, v: 0,
     cfg: loadCfg(),
     filter: 'all', sort: 'time',
-    armed: null, armTimer: 0, busy: new Set(), pending: [],
+    armed: null, armTimer: 0, busy: new Set(), pending: [], over: new Map(),
     pick: '', menuDirty: false, gridSig: '',
     sound: ls.get('drink-sound') !== '0',
     known: null, fresh: new Map(), status: 'setup'
@@ -267,6 +267,16 @@
     if (!fromCache && Number(s.v) < state.v) return;          // 比較舊的回應，丟掉
     state.v = Number(s.v) || 0;
     state.orders = (s.orders || []).map(cleanOrder);
+    if (state.over.size) {                                     // 自己剛按下、雲端還沒確認的操作：不讓輪詢回來的舊資料蓋掉
+      const now = Date.now();
+      for (const [id, ov] of [...state.over]) {
+        const o = state.orders.find(x => x.id === id);
+        if (now - ov.t > 12000) { state.over.delete(id); continue; }
+        if (ov.gone) { if (o) state.orders = state.orders.filter(x => x.id !== id); else state.over.delete(id); continue; }
+        if (!o) { state.over.delete(id); continue; }
+        if (!!o.receivedAt === !!ov.receivedAt) state.over.delete(id); else o.receivedAt = ov.receivedAt;
+      }
+    }
     const m = new Map();
     (s.menu || []).forEach(x => {
       const no = String(x.no ?? '').slice(0, 10), name = String(x.name ?? '').slice(0, 30);
@@ -299,7 +309,7 @@
     if (polling) return;
     polling = true;
     try {
-      await call('state', { since: force ? 0 : state.v });
+      await call('state', { since: force ? 0 : state.v, bg: !inCollect() });   // bg：不在收單頁的人，順便幫雲端把暫存的變更寫進雲端硬碟
       failStreak = 0;
       setStatus('ok'); showConn('');
     } catch (e) {
@@ -312,7 +322,7 @@
   // 停在「收單」分頁的人要即時（2 秒）；點餐的人只需要看自己的訂單狀態，放慢到 6 秒，避免很多人同時開著把 Apps Script 塞滿
   function schedule() {
     clearTimeout(pollTimer);
-    const ms = inCollect() ? (document.hidden ? 8000 : 2000) : (document.hidden ? 20000 : 6000);
+    const ms = inCollect() ? (document.hidden ? 8000 : 600) : (document.hidden ? 20000 : 6000);
     pollTimer = setTimeout(async () => { await poll(false); schedule(); }, ms);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(false); schedule(); keepAwake(); } });
@@ -641,7 +651,7 @@
     optimistic();
     renderAll();
     try { await run(); if (okMsg) toast(okMsg); }
-    catch (e) { if (e.status !== 401) toast(failMsg, true); poll(true); }   // 失敗就跟雲端重新對齊
+    catch (e) { state.over.delete(id); if (e.status !== 401) toast(failMsg, true); poll(true); }   // 失敗就跟雲端重新對齊
     finally { state.busy.delete(id); renderAll(); }
   }
   const setLocal = (id, fn) => { const o = state.orders.find(x => x.id === id); if (o) fn(o); };
@@ -654,13 +664,13 @@
     if (a === 'drop') { state.pending = state.pending.filter(x => x.pid !== id); renderMine(); return; }
     if (a === 'recv') {
       disarm();
-      await act(id, () => setLocal(id, o => { o.receivedAt = Date.now(); }), () => call('receive', { id }), '', '操作失敗，請再試一次');
+      await act(id, () => { state.over.set(id, { receivedAt: Date.now(), t: Date.now() }); setLocal(id, o => { o.receivedAt = Date.now(); }); }, () => call('receive', { id }), '', '操作失敗，請再試一次');
     } else if (a === 'undo') {
-      await act(id, () => setLocal(id, o => { o.receivedAt = 0; }), () => call('unreceive', { id }), '', '撤銷失敗');
+      await act(id, () => { state.over.set(id, { receivedAt: 0, t: Date.now() }); setLocal(id, o => { o.receivedAt = 0; }); }, () => call('unreceive', { id }), '', '撤銷失敗');
     } else if (a === 'del' || a === 'cancel') {
       if (state.armed !== id) { arm(id); return; }
       disarm();
-      await act(id, () => { state.orders = state.orders.filter(o => o.id !== id); }, () => call('cancel', { id, collect: a === 'del' }),
+      await act(id, () => { state.over.set(id, { gone: true, t: Date.now() }); state.orders = state.orders.filter(o => o.id !== id); }, () => call('cancel', { id, collect: a === 'del' }),
         a === 'del' ? '已刪除訂單' : '已取消訂單', '刪除失敗（已收單的訂單只有收單人能刪）');
     }
   }
