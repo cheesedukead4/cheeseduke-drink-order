@@ -96,7 +96,7 @@
 
     <details class="menu editor" id="editor" hidden>
       <summary>編輯菜單（飲料編號 → 名稱 → 價格）</summary>
-      <p>每行一筆：編號 空格 飲料名稱 空格 價格，例如「01 美式咖啡 115」。儲存後，點餐人輸入編號就會自動帶入名稱，收單分頁會統計金額。</p>
+      <p>每行一筆：編號 空格 飲料名稱 空格 價格，例如「01 美式咖啡 115」；只有冷的在最後加「僅冷」，例如「08 巧克力可可碎片 150 僅冷」。儲存後，點餐人輸入編號就會自動帶入名稱，收單分頁會統計金額。</p>
       <textarea id="menu-text" placeholder="01 美式咖啡 115&#10;02 焦糖瑪奇朵 160" spellcheck="false"></textarea>
       <div style="margin-top:10px"><button id="menu-save" class="btn" type="button">儲存菜單</button></div>
     </details>
@@ -107,11 +107,6 @@
       <div class="stat d"><b id="s-done">0</b><span>已收單</span><em id="a-done">NT$ 0</em></div>
     </div>
     <div class="bar">
-      <div class="chips" id="filters" role="group" aria-label="篩選">
-        <button class="chip" data-f="pending" aria-pressed="true">待收單</button>
-        <button class="chip" data-f="done" aria-pressed="false">已收單</button>
-        <button class="chip" data-f="all" aria-pressed="false">全部</button>
-      </div>
       <div class="chips" id="sorts" role="group" aria-label="排序">
         <button class="chip" data-s="time" aria-pressed="true">依時間</button>
         <button class="chip" data-s="no" aria-pressed="false">依編號</button>

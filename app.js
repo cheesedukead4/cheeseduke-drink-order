@@ -26,7 +26,7 @@
   const state = {
     orders: [], menu: new Map(), got: false, v: 0,
     cfg: loadCfg(),
-    filter: 'pending', sort: 'time',
+    filter: 'all', sort: 'time',
     armed: null, armTimer: 0, busy: new Set(),
     pick: '', menuDirty: false, gridSig: '',
     sound: ls.get('drink-sound') !== '0',
@@ -242,7 +242,7 @@
     const m = new Map();
     (s.menu || []).forEach(x => {
       const no = String(x.no ?? '').slice(0, 10), name = String(x.name ?? '').slice(0, 30);
-      if (no && name) m.set(key(no), { no, name, price: Math.max(0, Number(x.price) || 0) });
+      if (no && name) m.set(key(no), { no, name, price: Math.max(0, Number(x.price) || 0), cold: x.cold === true });
     });
     state.menu = m;
     state.got = true;
@@ -416,7 +416,7 @@
       box.appendChild(h('div', 'empty', state.filter === 'pending' ? '目前沒有待收單的訂單 🎉' : '沒有符合的訂單'));
       return;
     }
-    const mini = state.filter === 'pending';
+    const mini = false;
     list.forEach(o => box.appendChild(orderCard(o, 'collect', mini)));
   }
 
@@ -446,11 +446,12 @@
       for (let i = 0; i < total; i++) {
         const m = items[i];
         if (!m) { grid.appendChild(h('div', 'cell empty', '—')); continue; }
-        const b = h('button', 'cell');
+        const b = h('button', 'cell' + (m.cold ? ' coldonly' : ''));
         b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.k = key(m.no);
         b.appendChild(h('span', 'n', m.no));
         b.appendChild(h('span', 'nm', m.name));
         if (m.price) b.appendChild(h('span', 'pr', money(m.price)));
+        if (m.cold) b.appendChild(h('span', 'only', '僅冷'));
         grid.appendChild(b);
       }
     }
@@ -460,10 +461,14 @@
   function renderPick() {
     const el = $('pick');
     const m = state.menu.get(state.pick);
+    const hot = $('f-temp-hot');                                // 僅冷的飲料：自動選冷、熱不能選
+    if (m && m.cold) { $('f-temp-cold').checked = true; hot.checked = false; hot.disabled = true; }
+    else hot.disabled = false;
+    hot.closest('label').classList.toggle('off', hot.disabled);
     const temp = (form.querySelector('input[name=temp]:checked') || {}).value;
     if (!m) { el.className = 'pick none'; el.textContent = state.menu.size ? '還沒選飲料' : (state.cfg ? '菜單載入中…' : '請先設定雲端連線'); return; }
     el.className = 'pick';
-    el.textContent = '已選：' + m.no + ' ' + m.name + (temp ? '・' + temp : '') + (m.price ? '・' + money(m.price) : '');
+    el.textContent = '已選：' + m.no + ' ' + m.name + (m.cold ? '（僅冷）' : '') + (temp ? '・' + temp : '') + (m.price ? '・' + money(m.price) : '');
   }
   $('grid').addEventListener('click', e => {
     const b = e.target.closest('.cell[data-k]'); if (!b) return;
@@ -476,15 +481,15 @@
   function parseMenu(text) {
     const out = new Map();
     for (const line of String(text).split(/\r?\n/)) {
-      const m = line.match(/^\s*([A-Za-z0-9]{1,10})\s*[.,，、:：=\-]?\s*(.+?)(?:\s+(\d{1,5}))?\s*$/);
-      if (m) out.set(key(m[1]), { no: m[1], name: m[2].slice(0, 30), price: m[3] ? Number(m[3]) : 0 });
+      const m = line.match(/^\s*([A-Za-z0-9]{1,10})\s*[.,，、:：=\-]?\s*(.+?)(?:\s+(\d{1,5}))?(?:\s+(僅冷|只有冷))?\s*$/);
+      if (m) out.set(key(m[1]), { no: m[1], name: m[2].slice(0, 30), price: m[3] ? Number(m[3]) : 0, cold: !!m[4] });
     }
     return out;
   }
   function renderMenu() {
     renderGrid();
     if (!state.menuDirty && document.activeElement !== $('menu-text')) {
-      $('menu-text').value = menuItems().map(m => m.no + ' ' + m.name + (m.price ? ' ' + m.price : '')).join('\n');
+      $('menu-text').value = menuItems().map(m => m.no + ' ' + m.name + (m.price ? ' ' + m.price : '') + (m.cold ? ' 僅冷' : '')).join('\n');
     }
   }
   $('menu-text').addEventListener('input', () => { state.menuDirty = true; });
@@ -587,12 +592,6 @@
     try { await call('clear'); toast('已封存並清空所有訂單'); } catch (e) { if (e.status !== 401) toast('清空失敗', true); }
   });
 
-  $('filters').addEventListener('click', e => {
-    const b = e.target.closest('[data-f]'); if (!b) return;
-    state.filter = b.dataset.f;
-    $('filters').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
-    renderCollect();
-  });
   $('sorts').addEventListener('click', e => {
     const b = e.target.closest('[data-s]'); if (!b) return;
     state.sort = b.dataset.s;
