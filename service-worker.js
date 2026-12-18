@@ -1,6 +1,6 @@
 // 只快取網站本身的檔案（讓 App 沒網路也能開）；資料永遠走雲端，不快取。
 // 更新網站時，把 VERSION 加 1，同事把 App 完全關掉再開就會拿到新版。
-const VERSION = 9;
+const VERSION = 10;
 const CACHE = 'drink-app-v' + VERSION;
 const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 

@@ -319,12 +319,14 @@
   addEventListener('online', () => poll(false));
 
   /* ---------- 畫面：訂單卡片 ---------- */
+  // 收單清單：待收單在上（新進來的排最上面），已收單沉到下面（剛收的在前）
   function sortedOrders(list) {
-    const a = list.slice();
-    if (state.sort === 'no') a.sort((x, y) => collator.compare(x.no, y.no) || x.createdAt - y.createdAt);
-    else a.sort((x, y) => x.createdAt - y.createdAt);
-    return a;
+    const byNo = (x, y) => collator.compare(x.no, y.no) || y.createdAt - x.createdAt;
+    const pend = list.filter(o => !isDone(o)).sort(state.sort === 'no' ? byNo : (x, y) => y.createdAt - x.createdAt);
+    const done = list.filter(isDone).sort(state.sort === 'no' ? byNo : (x, y) => y.receivedAt - x.receivedAt);
+    return pend.concat(done);
   }
+  const chronological = list => list.slice().sort((x, y) => x.createdAt - y.createdAt || x.seq - y.seq);   // 匯出用：照下單先後
 
   // mode: 'mine' | 'collect'；mini = 待收單精簡版（只有編號、飲料名稱、冷熱）
   function orderCard(o, mode, mini) {
@@ -606,7 +608,7 @@
     return zipStore(files);
   }
   $('btn-xlsx').addEventListener('click', () => {
-    const list = sortedOrders(state.orders);
+    const list = chronological(state.orders);
     if (!list.length) { toast('目前沒有訂單可以匯出', true); return; }
     const tallyRows = tallyOf(list).map(t => [t.temp, t.dno, t.drink, t.n, t.n ? Math.round(t.amt / t.n) : 0, t.amt]);
     const totalRow = ['合計', '', '', list.length, '', list.reduce((s, o) => s + priceOf(o), 0)]; totalRow._bold = true;
@@ -669,7 +671,7 @@
   $('btn-clear').addEventListener('click', async () => {
     if (state.armed !== 'CLEAR') { arm('CLEAR'); return; }
     disarm(); updateClearBtn();
-    try { await call('clear'); toast('已封存並清空所有訂單'); } catch (e) { if (e.status !== 401) toast('清空失敗', true); }
+    try { await call('clear'); $('clear-box').open = false; toast('已封存並清空所有訂單'); } catch (e) { if (e.status !== 401) toast('清空失敗', true); }
   });
 
   $('sorts').addEventListener('click', e => {

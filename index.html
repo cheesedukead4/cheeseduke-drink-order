@@ -102,6 +102,12 @@
       <div style="margin-top:10px"><button id="menu-save" class="btn" type="button">儲存菜單</button></div>
     </details>
 
+    <details class="menu editor" id="clear-box" hidden>
+      <summary>結束活動（封存並清空訂單）</summary>
+      <p>活動結束後才用：先把所有訂單封存到雲端硬碟，再清空，流水號會從 1 重新開始。要連按兩次才會執行。</p>
+      <button id="btn-clear" class="link danger" type="button">結束活動：封存並清空所有訂單</button>
+    </details>
+
     <div class="stats">
       <div class="stat"><b id="s-all">0</b><span>全部杯數</span><em id="a-all">NT$ 0</em></div>
       <div class="stat p"><b id="s-pending">0</b><span>待收單</span><em id="a-pending">NT$ 0</em></div>
@@ -115,9 +121,6 @@
     </div>
     <h2>訂單 <small id="count-hint"></small></h2>
     <div id="orders" class="list"></div>
-    <div id="clear-box" class="clear-box" hidden>
-      <button id="btn-clear" class="link danger" type="button">結束活動：封存並清空所有訂單</button>
-    </div>
   </section>
 
   <!-- 統計 -->
