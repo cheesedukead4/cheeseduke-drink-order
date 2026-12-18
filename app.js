@@ -229,9 +229,11 @@
       else if (failStreak >= 2) { setStatus('error'); showConn('雲端暫時沒有回應，會自動重試。'); }
     } finally { polling = false; }
   }
+  // 收單人要即時（2 秒）；點餐人只需要看自己的訂單狀態，放慢到 6 秒，避免很多人同時開著把 Apps Script 塞滿
   function schedule() {
     clearTimeout(pollTimer);
-    pollTimer = setTimeout(async () => { await poll(false); schedule(); }, document.hidden ? 8000 : 2000);
+    const ms = canEdit() ? (document.hidden ? 8000 : 2000) : (document.hidden ? 20000 : 6000);
+    pollTimer = setTimeout(async () => { await poll(false); schedule(); }, ms);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(false); schedule(); } });
   addEventListener('online', () => poll(false));
