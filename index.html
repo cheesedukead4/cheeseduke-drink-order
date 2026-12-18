@@ -85,7 +85,7 @@
   <!-- 收單 -->
   <section id="view-collect" role="tabpanel" aria-labelledby="tab-collect" hidden>
     <div id="who" class="who" hidden>
-      <span><b>收單</b>・有新訂單會響鈴</span>
+      <span><b>收單</b>・有新訂單會響鈴（切到其他分頁也會響）</span>
       <span class="chips">
         <button id="btn-sound" class="chip" type="button" aria-pressed="true">🔔 提示音</button>
         <button id="btn-test" class="chip" type="button">試響</button>
@@ -134,6 +134,7 @@
     <p class="hint-p">Excel 檔有兩張工作表：「品項統計」（各飲料杯數與金額）、「訂單明細」（每一筆訂單）。</p>
   </section>
 </div>
+<div id="float" class="float" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

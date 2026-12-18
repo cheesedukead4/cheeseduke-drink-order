@@ -193,3 +193,28 @@ button,.chip,.cell,select{touch-action:manipulation;-webkit-tap-highlight-color:
   #orders .tag.corner{font-size:28px;padding:3px 16px;top:10px;right:12px}
   #orders .info{padding-right:82px}
 }
+
+/* 待收單＝橘色、已收單＝綠色（收單頁與我的訂單都一樣） */
+:root{--wait:#e07b00; --wait-soft:#ffe9cc; --ok:#1f8a4c; --ok-soft:#d9f1e1}
+@media (prefers-color-scheme:dark){:root{--wait:#ff9f1c; --wait-soft:#4a2f08; --ok:#4cc27d; --ok-soft:#123a24}}
+.order.st-wait{background:var(--wait-soft);border:2px solid var(--wait);border-left:12px solid var(--wait)}
+.order.st-done{background:var(--ok-soft);border:2px solid var(--ok);border-left:12px solid var(--ok)}
+.order.st-wait .no,.order.st-done .no{background:var(--card)}
+.order.st-wait .status-t{color:var(--wait);font-weight:800}
+.order.st-done .status-t,.order.st-done .done-lbl{color:var(--ok)}
+.order.fresh{animation:fresh 3.5s ease-out}
+
+/* 收單機在其他分頁：下方浮動的待收單清單 */
+.float{position:fixed;left:0;right:0;bottom:0;z-index:4;max-width:720px;margin:0 auto;background:var(--card);border-top:4px solid var(--wait);border-radius:16px 16px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18);padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+.float[hidden]{display:none}
+.fl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fl-title{font:inherit;font-weight:800;font-size:18px;color:var(--wait);background:none;border:0;padding:6px 0;cursor:pointer;text-align:left}
+.fl-row{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;background:var(--wait-soft);border-left:8px solid var(--wait);border-radius:10px;padding:8px 10px;margin-top:6px}
+.fl-row .no{font-size:26px;min-width:52px;padding:4px 8px}
+.fl-row .drink{font-size:18px;line-height:1.2}
+.fl-row .tag{font-size:16px;font-weight:800;color:#fff;padding:2px 12px;border-radius:8px}
+.fl-row .tag.cold{background:#0a4a85}
+.fl-row .tag.hot{background:#b3200f}
+.fl-row .btn{min-height:46px;padding:8px 14px;font-size:17px}
+.fl-more{display:block;width:100%;margin-top:6px;font:inherit;font-weight:700;color:var(--mute);background:none;border:0;padding:6px;cursor:pointer}
+body.has-float .wrap{padding-bottom:300px}

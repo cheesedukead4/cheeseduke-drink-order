@@ -40,6 +40,8 @@
   const isDone = o => !!o.receivedAt;
   const canEdit = () => !!state.cfg;                          // 沒有 PIN：連上雲端的人都能收單
   const inCollect = () => !$('view-collect').hidden;          // 目前停在「收單」分頁
+  const isCollector = () => ls.get('drink-collector') === '1';   // 這支手機開過「收單」分頁＝收單機：切到別的分頁也照樣響鈴、更新、能收單
+  const watching = () => inCollect() || isCollector();
   const priceOf = o => o.price || 0;
 
   function h(tag, cls, text) {
@@ -157,7 +159,7 @@
   let wl = null;
   async function keepAwake() {
     try {
-      if (!state.cfg || !inCollect() || document.hidden || wl || !('wakeLock' in navigator)) return;
+      if (!state.cfg || !watching() || document.hidden || wl || !('wakeLock' in navigator)) return;
       wl = await navigator.wakeLock.request('screen');
       wl.addEventListener('release', () => { wl = null; });
     } catch {}
@@ -173,7 +175,7 @@
     $('view-order').hidden = collect || stats;
     $('view-collect').hidden = !collect;
     $('view-stats').hidden = !stats;
-    if (state.cfg) { renderCollect(); renderStats(); if (collect) keepAwake(); else releaseAwake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
+    if (state.cfg) { if (collect) ls.set('drink-collector', '1'); renderCollect(); renderStats(); if (watching()) keepAwake(); else releaseAwake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
   }
   function fromHash() { if (!location.hash.startsWith('#join=')) { const hv = location.hash.slice(1); setView(hv === 'collect' || hv === 'stats' ? hv : 'order'); } }
   $('tab-order').addEventListener('click', () => { location.hash = 'order'; });
@@ -293,7 +295,7 @@
     if (state.known && !fromCache) {
       let added = 0;
       for (const o of state.orders) if (!state.known.has(o.id)) { state.fresh.set(o.id, Date.now()); added++; }
-      if (added && inCollect() && state.sound) chime();
+      if (added && watching() && state.sound) chime();
     }
     state.known = ids;
     for (const [id, t] of state.fresh) if (Date.now() - t > 4000 || !ids.has(id)) state.fresh.delete(id);
@@ -309,7 +311,7 @@
     if (polling) return;
     polling = true;
     try {
-      await call('state', { since: force ? 0 : state.v, bg: !inCollect() });   // bg：不在收單頁的人，順便幫雲端把暫存的變更寫進雲端硬碟
+      await call('state', { since: force ? 0 : state.v, bg: !watching() });   // bg：不在收單頁的人，順便幫雲端把暫存的變更寫進雲端硬碟
       failStreak = 0;
       setStatus('ok'); showConn('');
     } catch (e) {
@@ -322,7 +324,7 @@
   // 停在「收單」分頁的人要即時（2 秒）；點餐的人只需要看自己的訂單狀態，放慢到 6 秒，避免很多人同時開著把 Apps Script 塞滿
   function schedule() {
     clearTimeout(pollTimer);
-    const ms = inCollect() ? (document.hidden ? 8000 : 600) : (document.hidden ? 20000 : 6000);
+    const ms = watching() ? (document.hidden ? 8000 : 600) : (document.hidden ? 20000 : 6000);
     pollTimer = setTimeout(async () => { await poll(false); schedule(); }, ms);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(false); schedule(); keepAwake(); } });
@@ -341,7 +343,7 @@
   // mode: 'mine' | 'collect'；mini = 待收單精簡版（只有編號、飲料名稱、冷熱）
   function orderCard(o, mode, mini) {
     const done = isDone(o);
-    const card = h('div', 'order' + (done ? ' done' : '') + (mini ? ' mini' : '') + (state.fresh.has(o.id) ? ' fresh' : ''));
+    const card = h('div', 'order ' + (done ? 'st-done' : 'st-wait') + (done ? ' done' : '') + (mini ? ' mini' : '') + (state.fresh.has(o.id) ? ' fresh' : ''));
     card.dataset.id = o.id;
     if (state.fresh.has(o.id)) card.style.animationDelay = '-' + (Date.now() - state.fresh.get(o.id)) + 'ms';   // 重畫時不重新播放動畫
     card.appendChild(h('div', 'no', o.no));
@@ -405,8 +407,9 @@
     const badge = $('badge');
     badge.textContent = pendList.length;
     badge.hidden = pendList.length === 0;
-    document.title = (inCollect() && pendList.length ? '(' + pendList.length + ') ' : '') + '飲料點餐系統';
+    document.title = (watching() && pendList.length ? '(' + pendList.length + ') ' : '') + '飲料點餐系統';
 
+    renderFloat(pendList);
     const ed = canEdit();
     $('who').hidden = !ed;
     $('editor').hidden = !ed;
@@ -429,6 +432,31 @@
     }
     const mini = false;
     list.forEach(o => box.appendChild(orderCard(o, 'collect', mini)));
+  }
+
+  // 收單機停在「點餐」「統計」分頁時：畫面下方浮出待收單清單，可直接按「已收單」
+  function renderFloat(pendList) {
+    const f = $('float');
+    const show = !!(state.cfg && state.got && isCollector() && !inCollect() && pendList.length);
+    f.hidden = !show;
+    document.body.classList.toggle('has-float', show);
+    f.textContent = '';
+    if (!show) return;
+    const head = h('div', 'fl-head');
+    const t = h('button', 'fl-title', '🔔 ' + pendList.length + ' 筆待收單' + (state.sound && !audioOn() ? '（點一下啟用鈴聲）' : ''));
+    t.type = 'button'; t.dataset.a = 'goto'; head.appendChild(t);
+    const off = h('button', 'link', '不再顯示'); off.type = 'button'; off.dataset.a = 'stopfloat'; head.appendChild(off);
+    f.appendChild(head);
+    pendList.slice().sort((x, y) => y.createdAt - x.createdAt).slice(0, 3).forEach(o => {
+      const row = h('div', 'fl-row');
+      row.appendChild(h('div', 'no', o.no));
+      row.appendChild(h('div', 'drink', o.drink));
+      row.appendChild(h('span', 'tag ' + (o.temp === '熱' ? 'hot' : 'cold'), o.temp));
+      const b = h('button', 'btn', '已收單'); b.type = 'button'; b.dataset.a = 'recv'; b.dataset.id = o.id;
+      row.appendChild(b);
+      f.appendChild(row);
+    });
+    if (pendList.length > 3) { const m = h('button', 'fl-more', '還有 ' + (pendList.length - 3) + ' 筆，前往收單頁 ›'); m.type = 'button'; m.dataset.a = 'goto'; f.appendChild(m); }
   }
 
   function myIds() { try { return JSON.parse(ls.get('drink-mine') || '[]'); } catch { return []; } }   // 這支手機送出過的訂單
@@ -678,6 +706,12 @@
   }
   $('orders').addEventListener('click', onListClick);
   $('mine').addEventListener('click', onListClick);
+  $('float').addEventListener('click', e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    if (b.dataset.a === 'goto') { location.hash = 'collect'; return; }
+    if (b.dataset.a === 'stopfloat') { ls.set('drink-collector', '0'); releaseAwake(); renderCollect(); schedule(); toast('已隱藏；再開一次「收單」分頁就會恢復'); return; }
+    onListClick(e);
+  });
 
   function updateClearBtn() { $('btn-clear').textContent = state.armed === 'CLEAR' ? '再按一次確定：封存並清空所有訂單' : '結束活動：封存並清空所有訂單'; }
   $('btn-clear').addEventListener('click', async () => {
