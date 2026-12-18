@@ -173,7 +173,12 @@ button,.chip,.cell,select{touch-action:manipulation;-webkit-tap-highlight-color:
 #orders .drink{font-size:28px;line-height:1.2}
 #orders .dno{font-size:16px}
 #orders .meta{gap:10px;font-size:16px;margin-top:8px}
-#orders .tag{font-size:22px;padding:2px 16px}
+#orders .order{position:relative}
+#orders .tag.corner{position:absolute;top:12px;right:14px;font-size:32px;line-height:1.1;font-weight:800;padding:4px 20px;border-radius:12px;color:#fff;letter-spacing:2px}
+#orders .tag.corner.cold{background:#0a4a85}
+#orders .tag.corner.hot{background:#b3200f}
+#orders .info{padding-right:96px}
+#orders .done .tag.corner{opacity:.85}
 #orders .meta .seq{font-size:16px;padding:1px 11px}
 #orders .act{min-width:130px;gap:8px}
 #orders .act .btn{font-size:22px;min-height:60px}
@@ -185,5 +190,6 @@ button,.chip,.cell,select{touch-action:manipulation;-webkit-tap-highlight-color:
   #orders .act .btn{flex:1}
   #orders .no{font-size:40px;min-width:76px}
   #orders .drink{font-size:25px}
-  #orders .tag{font-size:20px}
+  #orders .tag.corner{font-size:28px;padding:3px 16px;top:10px;right:12px}
+  #orders .info{padding-right:82px}
 }

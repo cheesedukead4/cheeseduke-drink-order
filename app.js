@@ -346,12 +346,14 @@
     if (state.fresh.has(o.id)) card.style.animationDelay = '-' + (Date.now() - state.fresh.get(o.id)) + 'ms';   // 重畫時不重新播放動畫
     card.appendChild(h('div', 'no', o.no));
 
-    const info = h('div');
+    const info = h('div', 'info');
     const d = h('div', 'drink', o.drink);
     if (!mini && o.dno) d.appendChild(h('span', 'dno', '#' + o.dno));
     info.appendChild(d);
     const meta = h('div', 'meta');
-    meta.appendChild(h('span', 'tag ' + (o.temp === '熱' ? 'hot' : 'cold'), o.temp));
+    const tag = h('span', 'tag ' + (o.temp === '熱' ? 'hot' : 'cold'), o.temp);
+    if (mode === 'collect') { tag.classList.add('corner'); card.appendChild(tag); }   // 收單頁：冷熱放卡片右上角
+    else meta.appendChild(tag);
     if (o.seq && String(o.seq) !== o.no) meta.appendChild(h('span', 'seq', '#' + o.seq));   // 編號就是流水號時不重複顯示
     if (!mini) {
       if (o.createdAt) meta.appendChild(h('span', '', fmtTime(o.createdAt)));
