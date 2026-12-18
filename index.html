@@ -87,11 +87,12 @@
       <span><b>收單</b>・有新訂單會響鈴</span>
       <span class="chips">
         <button id="btn-sound" class="chip" type="button" aria-pressed="true">🔔 提示音</button>
+        <button id="btn-test" class="chip" type="button">試響</button>
         <button id="btn-invite" class="chip" type="button">複製加入連結</button>
         <button id="btn-csv" class="chip" type="button">匯出 CSV</button>
       </span>
     </div>
-    <div id="audio-hint" class="note" hidden>🔔 鈴聲還沒啟用：在畫面上點一下任何地方就會啟用，之後有人點餐就會響。</div>
+    <button id="audio-hint" class="note audio-hint" type="button" hidden>🔔 鈴聲還沒啟用 — 點這裡啟用並試響一次（手機請調高媒體音量、關掉靜音）</button>
 
     <details class="menu editor" id="editor" hidden>
       <summary>編輯菜單（飲料編號 → 名稱 → 價格）</summary>

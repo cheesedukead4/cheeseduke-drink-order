@@ -74,32 +74,70 @@
     b.querySelector('span').textContent = STATUS_TEXT[s] || s;
   }
 
-  /* ---------- 鈴聲 ---------- */
-  let actx = null;
-  function audioOn() { return !!actx && actx.state === 'running'; }
-  function wake() {
-    try {
-      if (!actx) {
-        actx = new (window.AudioContext || window.webkitAudioContext)();
-        actx.onstatechange = () => renderCollect();
+  /* ---------- 鈴聲 ----------
+   手機的坑：
+   ① iOS 只承認 click / touchend 才算「使用者點擊」，touchstart、pointerdown 不算 → 用 click / touchend 解鎖
+   ② iOS 靜音開關會讓 WebAudio 完全無聲，<audio> 不會 → 改用 <audio> 播放自己合成的 WAV
+   ③ 要先在畫面上點一下才能出聲（瀏覽器規定）→ 收單頁有「點此啟用」與「試響」按鈕 */
+  function makeChimeUrl() {
+    const sr = 22050, len = Math.floor(sr * 2.0);
+    const notes = [[988, 0], [1319, 0.25], [988, 0.95], [1319, 1.2]];         // 叮咚、叮咚
+    const pcm = new Int16Array(len);
+    for (const [f, d] of notes) {
+      const start = Math.floor(d * sr), dur = Math.floor(0.75 * sr);
+      for (let i = 0; i < dur && start + i < len; i++) {
+        const t = i / sr, env = Math.min(1, i / (0.008 * sr)) * Math.exp(-4 * t);
+        const v = (Math.sin(2 * Math.PI * f * t) + 0.45 * Math.sin(4 * Math.PI * f * t) + 0.2 * Math.sin(6 * Math.PI * f * t)) * env * 0.5;
+        pcm[start + i] = Math.max(-32768, Math.min(32767, pcm[start + i] + v * 32767));
       }
-      if (actx.state !== 'running') actx.resume();
+    }
+    const buf = new ArrayBuffer(44 + len * 2), dv = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    w(36, 'data'); dv.setUint32(40, len * 2, true);
+    for (let i = 0; i < len; i++) dv.setInt16(44 + i * 2, pcm[i], true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  let au = null, unlocked = false;
+  function audioOn() { return unlocked; }
+  function unlock(thenPlay) {
+    try {
+      if (!au) { au = new Audio(makeChimeUrl()); au.preload = 'auto'; au.volume = 1; }
+      if (unlocked) { if (thenPlay) chime(); return; }
+      au.muted = true;                                         // 先靜音播一下把它解鎖
+      const done = () => {
+        try { au.pause(); au.currentTime = 0; au.muted = false; } catch {}
+        unlocked = true; renderCollect();
+        if (thenPlay) { chime(); toast('🔔 鈴聲已啟用（有聽到嗎？沒聲音請調高媒體音量、關掉靜音）'); }
+      };
+      const p = au.play();
+      if (p && p.then) p.then(done).catch(() => { au.muted = false; }); else done();
     } catch {}
   }
-  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, wake, { passive: true }));
-  function chime() {                                           // 叮咚叮咚
-    if (!audioOn()) return;
-    const t0 = actx.currentTime;
-    [[988, 0], [1319, 0.22], [988, 0.7], [1319, 0.92]].forEach(([f, d]) => {
-      const o = actx.createOscillator(), g = actx.createGain();
-      o.type = 'sine'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0 + d);
-      g.gain.exponentialRampToValueAtTime(0.35, t0 + d + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.6);
-      o.connect(g); g.connect(actx.destination);
-      o.start(t0 + d); o.stop(t0 + d + 0.65);
-    });
+  function wake() { unlock(false); }
+  ['click', 'touchend', 'keydown'].forEach(ev => addEventListener(ev, wake, { capture: true, passive: true }));
+  function chime() {                                           // 叮咚叮咚 + 手機震動
+    if (!unlocked || !au) return;
+    try {
+      au.currentTime = 0;
+      const p = au.play();
+      if (p && p.catch) p.catch(() => { unlocked = false; renderCollect(); });   // 被系統擋掉就回到「請點此啟用」
+    } catch {}
+    try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); } catch {}
   }
+
+  // 收單頁保持螢幕不熄滅（螢幕鎖定後網頁會被系統暫停，就收不到新訂單、也不會響）
+  let wl = null;
+  async function keepAwake() {
+    try {
+      if (!state.cfg || !inCollect() || document.hidden || wl || !('wakeLock' in navigator)) return;
+      wl = await navigator.wakeLock.request('screen');
+      wl.addEventListener('release', () => { wl = null; });
+    } catch {}
+  }
+  function releaseAwake() { if (wl) { try { wl.release(); } catch {} wl = null; } }
 
   /* ---------- 分頁 ---------- */
   function setView(v) {
@@ -108,7 +146,7 @@
     $('tab-collect').setAttribute('aria-selected', String(collect));
     $('view-order').hidden = collect;
     $('view-collect').hidden = !collect;
-    if (state.cfg) { renderCollect(); if (collect) wake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
+    if (state.cfg) { renderCollect(); if (collect) keepAwake(); else releaseAwake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
   }
   function fromHash() { if (!location.hash.startsWith('#join=')) setView(location.hash === '#collect' ? 'collect' : 'order'); }
   $('tab-order').addEventListener('click', () => { location.hash = 'order'; });
@@ -187,6 +225,7 @@
   function cleanOrder(x) {
     return {
       id: String(x.id),
+      seq: Math.max(0, Number(x.seq) || 0),
       no: String(x.no ?? '').slice(0, 12),
       temp: x.temp === '熱' ? '熱' : '冷',
       drink: String(x.drink ?? '').slice(0, 30),
@@ -248,7 +287,7 @@
     const ms = inCollect() ? (document.hidden ? 8000 : 2000) : (document.hidden ? 20000 : 6000);
     pollTimer = setTimeout(async () => { await poll(false); schedule(); }, ms);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(false); schedule(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(false); schedule(); keepAwake(); } });
   addEventListener('online', () => poll(false));
 
   /* ---------- 畫面：訂單卡片 ---------- */
@@ -273,6 +312,7 @@
     info.appendChild(d);
     const meta = h('div', 'meta');
     meta.appendChild(h('span', 'tag ' + (o.temp === '熱' ? 'hot' : 'cold'), o.temp));
+    if (o.seq) meta.appendChild(h('span', 'seq', '#' + o.seq));
     if (!mini) {
       if (o.createdAt) meta.appendChild(h('span', '', fmtTime(o.createdAt)));
       if (priceOf(o)) meta.appendChild(h('span', '', money(priceOf(o))));
@@ -462,11 +502,15 @@
   });
 
   /* ---------- 提示音 ---------- */
+  $('audio-hint').addEventListener('click', () => unlock(true));
+  $('btn-test').addEventListener('click', () => {
+    unlock(true);
+    if (unlocked) toast('🔔 試響中…沒聽到請調高媒體音量、關掉靜音（iPhone 側邊靜音鍵）');
+  });
   $('btn-sound').addEventListener('click', () => {
     state.sound = !state.sound; ls.set('drink-sound', state.sound ? '1' : '0');
     $('btn-sound').setAttribute('aria-pressed', String(state.sound));
-    wake();
-    if (state.sound) setTimeout(chime, 100);
+    if (state.sound) unlock(true); else wake();
     renderCollect();
   });
   $('btn-invite').addEventListener('click', async () => {
@@ -483,9 +527,9 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
   $('btn-csv').addEventListener('click', () => {
-    const rows = [['編號', '冷熱', '飲料編號', '飲料', '價格', '下單時間', '狀態']];
+    const rows = [['流水號', '編號', '冷熱', '飲料編號', '飲料', '價格', '下單時間', '狀態']];
     sortedOrders(state.orders).forEach(o => rows.push([
-      o.no, o.temp, o.dno, o.drink, priceOf(o),
+      o.seq || '', o.no, o.temp, o.dno, o.drink, priceOf(o),
       new Date(o.createdAt).toLocaleString('zh-TW', { hour12: false }), isDone(o) ? '已收單' : '待收單'
     ]));
     const csv = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
@@ -577,9 +621,9 @@
     const btn = $('submit');
     btn.disabled = true; btn.textContent = '送出中…';
     try {
-      await call('order', { no, temp, dno: m.no });
+      const r = await call('order', { no, temp, dno: m.no });
       ls.set('drink-no', no);
-      toast('✓ 已送出：' + no + '・' + temp + '・' + m.name);
+      toast('✓ 已送出' + (r.seq ? '（第 ' + r.seq + ' 號）' : '') + '：' + no + '・' + temp + '・' + m.name);
       state.pick = '';
       form.querySelectorAll('input[name=temp]').forEach(r => { r.checked = false; });
       renderGrid(); renderMine();

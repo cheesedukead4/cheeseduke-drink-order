@@ -153,3 +153,6 @@ input[type=text],input[type=password]{letter-spacing:normal}
 .setup input[type=password]{letter-spacing:.1em}
 .clear-box{margin-top:26px;text-align:center}
 .clear-box .link{color:var(--warn)}
+.order .meta .seq{font-weight:800;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:0 9px;font-size:13px}
+
+.audio-hint{display:block;width:100%;text-align:left;font:inherit;font-weight:700;border:0;cursor:pointer}
