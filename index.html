@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>飲料點餐系統</title>
+<meta name="theme-color" content="#2f6b4f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="飲料點餐">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>🧋 飲料點餐系統</h1>
+      <p>點餐人送出訂單，收單人即時看到並確認收單。</p>
+    </div>
+    <button id="status" class="status" type="button" data-s="setup" aria-label="連線狀態，點一下開啟設定"><i></i><span>尚未設定</span></button>
+  </header>
+
+  <div id="conn" class="note" hidden></div>
+
+  <!-- 雲端連線設定 -->
+  <section id="setup" class="card setup" hidden>
+    <h2 style="margin-top:0">連接雲端</h2>
+    <p class="hint-p">請向收單人要「加入連結」，直接在手機瀏覽器開啟就會自動設定。也可以手動貼上下面兩項。</p>
+    <div class="field">
+      <label class="lbl" for="cfg-join">加入連結（最簡單）</label>
+      <input id="cfg-join" type="text" placeholder="貼上收單人給你的加入連結" autocomplete="off">
+    </div>
+    <div class="field">
+      <label class="lbl" for="cfg-url">雲端網址</label>
+      <input id="cfg-url" type="text" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    </div>
+    <div class="field">
+      <label class="lbl" for="cfg-team">團隊通行碼</label>
+      <input id="cfg-team" type="password" placeholder="通行碼" autocomplete="off">
+    </div>
+    <div id="cfg-err" class="err" role="alert"></div>
+    <div class="row-btns">
+      <button id="cfg-save" class="btn" type="button">儲存並連線</button>
+      <button id="cfg-clear" class="btn ghost" type="button" hidden>清除設定</button>
+      <button id="cfg-close" class="btn ghost" type="button" hidden>關閉</button>
+    </div>
+  </section>
+
+  <nav class="tabs" role="tablist" aria-label="功能">
+    <button id="tab-order" role="tab" aria-selected="true" aria-controls="view-order">點餐</button>
+    <button id="tab-collect" role="tab" aria-selected="false" aria-controls="view-collect">收單 <span id="badge" class="badge" hidden>0</span></button>
+  </nav>
+
+  <!-- 點餐 -->
+  <section id="view-order" role="tabpanel" aria-labelledby="tab-order">
+    <form id="form" class="card" novalidate autocomplete="off">
+      <div class="field">
+        <label class="lbl" for="f-no">你的編號</label>
+        <input id="f-no" type="text" maxlength="12" inputmode="numeric" pattern="[0-9]*" placeholder="例如 12" enterkeyhint="done" autocomplete="off">
+      </div>
+      <div class="field">
+        <div class="lbl" id="temp-lbl">冷熱</div>
+        <div class="seg" role="radiogroup" aria-labelledby="temp-lbl">
+          <label><input id="f-temp-cold" type="radio" name="temp" value="冷"><span>🧊 冷</span></label>
+          <label><input id="f-temp-hot" type="radio" name="temp" value="熱"><span>🔥 熱</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <div class="lbl" id="grid-lbl">飲料 <small>（點一下選取）</small></div>
+        <div id="grid" class="grid" role="radiogroup" aria-labelledby="grid-lbl"></div>
+      </div>
+      <div id="pick" class="pick" aria-live="polite"></div>
+      <div id="form-err" class="err" role="alert"></div>
+      <button id="submit" class="btn block" type="submit">送出訂單</button>
+    </form>
+
+    <h2>我的訂單 <small id="mine-hint">輸入上方編號即可查看</small></h2>
+    <div id="mine" class="list"></div>
+  </section>
+
+  <!-- 收單 -->
+  <section id="view-collect" role="tabpanel" aria-labelledby="tab-collect" hidden>
+    <div id="login" class="card login">
+      <p>輸入收單 PIN 才能按「已收單」、編輯菜單。（PIN 只有管理雲端後端的人知道）</p>
+      <form id="login-form" autocomplete="off">
+        <div class="field">
+          <label class="lbl" for="pin">收單 PIN</label>
+          <input id="pin" type="password" inputmode="numeric" maxlength="20" autocomplete="off">
+        </div>
+        <button class="btn" type="submit">登入</button>
+      </form>
+      <div id="login-err" class="err" role="alert" style="margin:8px 0 0"></div>
+    </div>
+
+    <div id="who" class="who" hidden>
+      <span><b>收單人模式</b></span>
+      <span class="chips">
+        <button id="btn-sound" class="chip" type="button" aria-pressed="true">🔔 提示音</button>
+        <button id="btn-invite" class="chip" type="button">複製加入連結</button>
+        <button id="btn-csv" class="chip" type="button">匯出 CSV</button>
+        <button id="btn-logout" class="chip" type="button">登出</button>
+      </span>
+    </div>
+    <div id="audio-hint" class="note" hidden>🔔 鈴聲還沒啟用：在畫面上點一下任何地方就會啟用，之後有人點餐就會響。</div>
+
+    <details class="menu editor" id="editor" hidden>
+      <summary>編輯菜單（飲料編號 → 名稱 → 價格）</summary>
+      <p>每行一筆：編號 空格 飲料名稱 空格 價格，例如「01 美式咖啡 115」。儲存後，點餐人輸入編號就會自動帶入名稱，收單分頁會統計金額。</p>
+      <textarea id="menu-text" placeholder="01 美式咖啡 115&#10;02 焦糖瑪奇朵 160" spellcheck="false"></textarea>
+      <div style="margin-top:10px"><button id="menu-save" class="btn" type="button">儲存菜單</button></div>
+    </details>
+
+    <div class="stats">
+      <div class="stat"><b id="s-all">0</b><span>全部杯數</span><em id="a-all">NT$ 0</em></div>
+      <div class="stat p"><b id="s-pending">0</b><span>待收單</span><em id="a-pending">NT$ 0</em></div>
+      <div class="stat d"><b id="s-done">0</b><span>已收單</span><em id="a-done">NT$ 0</em></div>
+    </div>
+    <div class="bar">
+      <div class="chips" id="filters" role="group" aria-label="篩選">
+        <button class="chip" data-f="pending" aria-pressed="true">待收單</button>
+        <button class="chip" data-f="done" aria-pressed="false">已收單</button>
+        <button class="chip" data-f="all" aria-pressed="false">全部</button>
+      </div>
+      <div class="chips" id="sorts" role="group" aria-label="排序">
+        <button class="chip" data-s="time" aria-pressed="true">依時間</button>
+        <button class="chip" data-s="no" aria-pressed="false">依編號</button>
+      </div>
+    </div>
+    <div id="tally-sec" hidden>
+      <h2>品項統計</h2>
+      <div id="total" class="total" hidden></div>
+      <div id="tally" class="tally"></div>
+    </div>
+    <h2>訂單 <small id="count-hint"></small></h2>
+    <div id="orders" class="list"></div>
+    <div id="clear-box" class="clear-box" hidden>
+      <button id="btn-clear" class="link danger" type="button">結束活動：封存並清空所有訂單</button>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
