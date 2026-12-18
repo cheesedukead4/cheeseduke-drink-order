@@ -9,7 +9,20 @@
     del(k) { try { localStorage.removeItem(k); } catch {} }
   };
   const CLOUD_RE = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
-  const loadCfg = () => { try { const c = JSON.parse(ls.get('drink-cfg') || 'null'); return c && CLOUD_RE.test(c.url) && c.team ? c : null; } catch { return null; } };
+  // 內建的雲端連線：打開網站就能用，不用另外拿加入連結。
+  // 換通行碼（resetToken）或重新部署成新網址時，要改這裡再推送網站。
+  const DEFAULT_CFG = {
+    url: 'https://script.google.com/macros/s/AKfycbx9y1ou0INGDVw0USYjnRoK9cDYqKQZeHhINtIOWxNn-CA3SBjlD2XX8MVt4NIlyBmVkg/exec',
+    team: '0e7cbced2d114d7b'
+  };
+  const loadCfg = () => {
+    try {
+      const c = JSON.parse(ls.get('drink-cfg') || 'null');
+      // 手機裡以前存過同一個雲端網址的設定一律以內建的為準（通行碼換了也不會卡在舊的）
+      if (c && CLOUD_RE.test(c.url) && c.team && c.url !== DEFAULT_CFG.url) return c;
+    } catch {}
+    return DEFAULT_CFG;
+  };
   const state = {
     orders: [], menu: new Map(), got: false, v: 0,
     cfg: loadCfg(),
