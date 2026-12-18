@@ -166,3 +166,24 @@ input[type=text],input[type=password]{letter-spacing:normal}
 .seg label.off input{pointer-events:none}
 
 button,.chip,.cell,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+
+/* 收單頁：訂單卡片字體放大（編號、品名、冷熱、按鈕），遠看也清楚 */
+#orders .order{padding:14px 16px;gap:14px}
+#orders .no{font-size:44px;min-width:84px;max-width:130px;padding:10px;border-radius:14px}
+#orders .drink{font-size:28px;line-height:1.2}
+#orders .dno{font-size:16px}
+#orders .meta{gap:10px;font-size:16px;margin-top:8px}
+#orders .tag{font-size:22px;padding:2px 16px}
+#orders .meta .seq{font-size:16px;padding:1px 11px}
+#orders .act{min-width:130px;gap:8px}
+#orders .act .btn{font-size:22px;min-height:60px}
+#orders .act .done-lbl{font-size:22px}
+#orders .link{font-size:15px;min-height:40px;padding:8px}
+@media (max-width:560px){
+  #orders .order{grid-template-columns:auto 1fr}
+  #orders .act{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
+  #orders .act .btn{flex:1}
+  #orders .no{font-size:40px;min-width:76px}
+  #orders .drink{font-size:25px}
+  #orders .tag{font-size:20px}
+}
