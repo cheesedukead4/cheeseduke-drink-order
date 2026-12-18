@@ -114,6 +114,10 @@ textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var
 .login p{margin:0 0 10px;color:var(--mute);font-size:14px}
 input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;min-height:48px;letter-spacing:.2em}
 input[type=password]:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.chip.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary)}
+select.tone{max-width:150px}
+.order.pending{opacity:.8;border-style:dashed}
+.order.pending.failed{border-color:var(--hot);opacity:1}
 .who{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:14px;color:var(--mute)}
 .who b{color:var(--primary)}
 .urls{margin:0 0 14px;font-size:14px}

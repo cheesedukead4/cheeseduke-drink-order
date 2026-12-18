@@ -27,7 +27,7 @@
     orders: [], menu: new Map(), got: false, v: 0,
     cfg: loadCfg(),
     filter: 'all', sort: 'time',
-    armed: null, armTimer: 0, busy: new Set(),
+    armed: null, armTimer: 0, busy: new Set(), pending: [],
     pick: '', menuDirty: false, gridSig: '',
     sound: ls.get('drink-sound') !== '0',
     known: null, fresh: new Map(), status: 'setup'
@@ -79,32 +79,57 @@
    ① iOS 只承認 click / touchend 才算「使用者點擊」，touchstart、pointerdown 不算 → 用 click / touchend 解鎖
    ② iOS 靜音開關會讓 WebAudio 完全無聲，<audio> 不會 → 改用 <audio> 播放自己合成的 WAV
    ③ 要先在畫面上點一下才能出聲（瀏覽器規定）→ 收單頁有「點此啟用」與「試響」按鈕 */
-  function makeChimeUrl() {
-    const sr = 22050, len = Math.floor(sr * 2.0);
-    const notes = [[988, 0], [1319, 0.25], [988, 0.95], [1319, 1.2]];         // 叮咚、叮咚
-    const pcm = new Int16Array(len);
-    for (const [f, d] of notes) {
-      const start = Math.floor(d * sr), dur = Math.floor(0.75 * sr);
-      for (let i = 0; i < dur && start + i < len; i++) {
-        const t = i / sr, env = Math.min(1, i / (0.008 * sr)) * Math.exp(-4 * t);
-        const v = (Math.sin(2 * Math.PI * f * t) + 0.45 * Math.sin(4 * Math.PI * f * t) + 0.2 * Math.sin(6 * Math.PI * f * t)) * env * 0.5;
-        pcm[start + i] = Math.max(-32768, Math.min(32767, pcm[start + i] + v * 32767));
+  const TONES = [
+    { id: 'ding', name: '🔔 叮咚', len: 2.0, notes: [
+      { f: 988, t: 0, d: .75, k: 4, harm: [[1, 1], [2, .45], [3, .2]] }, { f: 1319, t: .25, d: .75, k: 4, harm: [[1, 1], [2, .45], [3, .2]] },
+      { f: 988, t: .95, d: .75, k: 4, harm: [[1, 1], [2, .45], [3, .2]] }, { f: 1319, t: 1.2, d: .75, k: 4, harm: [[1, 1], [2, .45], [3, .2]] }] },
+    { id: 'bell', name: '🛎 大鐘', len: 3.4, notes: [
+      { f: 523, t: 0, d: 2.8, k: 1.6, harm: [[1, 1], [2.76, .5], [5.4, .25], [8.9, .12]] },
+      { f: 523, t: 1.4, d: 2.0, k: 1.6, harm: [[1, 1], [2.76, .5], [5.4, .25], [8.9, .12]] }] },
+    { id: 'arp', name: '🎵 上行音階', len: 2.2, notes: [523, 659, 784, 1047].flatMap((f, i) => [
+      { f, t: i * .14, d: 1.0, k: 3.5, harm: [[1, 1], [2, .3]] }, { f, t: 1.1 + i * .14, d: 1.0, k: 3.5, harm: [[1, 1], [2, .3]] }]) },
+    { id: 'beep', name: '📟 電子嗶嗶', len: 1.9, notes: [0, .22, .44, .66, 1.1, 1.32, 1.54].map(t => ({ f: 1000, t, d: .12, k: 0, sq: true, a: .6 })) },
+    { id: 'ring', name: '☎ 電話鈴', len: 2.6, notes: [
+      { f: 1400, t: 0, d: .9, k: 0, am: 25, harm: [[1, 1], [2, .5]] }, { f: 1400, t: 1.3, d: .9, k: 0, am: 25, harm: [[1, 1], [2, .5]] }] },
+    { id: 'siren', name: '🚨 警報', len: 2.0, notes: [0, 1].flatMap(r => [
+      { f: 650, sweep: 1000, t: r, d: .5, k: 0, harm: [[1, 1], [3, .25]] }, { f: 1000, sweep: 650, t: r + .5, d: .5, k: 0, harm: [[1, 1], [3, .25]] }]) }
+  ];
+  const toneUrls = {};
+  function makeToneUrl(id) {
+    const T = TONES.find(x => x.id === id) || TONES[0];
+    const sr = 22050, len = Math.floor(sr * T.len), pcm = new Float32Array(len);
+    for (const n of T.notes) {
+      const s0 = Math.floor(n.t * sr), cnt = Math.floor(n.d * sr), harm = n.harm || [[1, 1]];
+      let ph = 0;
+      for (let i = 0; i < cnt && s0 + i < len; i++) {
+        const t = i / sr, f = n.sweep ? n.f + (n.sweep - n.f) * (i / cnt) : n.f;
+        ph += 2 * Math.PI * f / sr;
+        let v = 0;
+        if (n.sq) v = Math.sign(Math.sin(ph)) * .8; else for (const [m, amp] of harm) v += Math.sin(m * ph) * amp;
+        const env = Math.min(1, i / (.006 * sr)) * Math.min(1, (cnt - i) / (.015 * sr)) * Math.exp(-(n.k || 0) * t);
+        const am = n.am ? .5 + .5 * Math.sin(2 * Math.PI * n.am * t) : 1;
+        pcm[s0 + i] += v * env * am * (n.a ?? .5);
       }
     }
+    let peak = 0; for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+    const g = peak > 0 ? .92 / peak : 1;                       // 各鈴聲正規化成一樣大聲
     const buf = new ArrayBuffer(44 + len * 2), dv = new DataView(buf);
     const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
     w(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
     dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
     dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
     w(36, 'data'); dv.setUint32(40, len * 2, true);
-    for (let i = 0; i < len; i++) dv.setInt16(44 + i * 2, pcm[i], true);
+    for (let i = 0; i < len; i++) dv.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, pcm[i] * g * 32767)), true);
     return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
+  const toneUrl = id => toneUrls[id] || (toneUrls[id] = makeToneUrl(id));
+  let tone = ls.get('drink-tone');
+  if (!TONES.some(x => x.id === tone)) tone = 'ding';
   let au = null, unlocked = false;
   function audioOn() { return unlocked; }
   function unlock(thenPlay) {
     try {
-      if (!au) { au = new Audio(makeChimeUrl()); au.preload = 'auto'; au.volume = 1; }
+      if (!au) { au = new Audio(toneUrl(tone)); au.preload = 'auto'; au.volume = 1; }
       if (unlocked) { if (thenPlay) chime(); return; }
       au.muted = true;                                         // 先靜音播一下把它解鎖
       const done = () => {
@@ -141,16 +166,19 @@
 
   /* ---------- 分頁 ---------- */
   function setView(v) {
-    const collect = v === 'collect';
-    $('tab-order').setAttribute('aria-selected', String(!collect));
+    const collect = v === 'collect', stats = v === 'stats';
+    $('tab-order').setAttribute('aria-selected', String(!collect && !stats));
     $('tab-collect').setAttribute('aria-selected', String(collect));
-    $('view-order').hidden = collect;
+    $('tab-stats').setAttribute('aria-selected', String(stats));
+    $('view-order').hidden = collect || stats;
     $('view-collect').hidden = !collect;
-    if (state.cfg) { renderCollect(); if (collect) keepAwake(); else releaseAwake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
+    $('view-stats').hidden = !stats;
+    if (state.cfg) { renderCollect(); renderStats(); if (collect) keepAwake(); else releaseAwake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
   }
-  function fromHash() { if (!location.hash.startsWith('#join=')) setView(location.hash === '#collect' ? 'collect' : 'order'); }
+  function fromHash() { if (!location.hash.startsWith('#join=')) { const hv = location.hash.slice(1); setView(hv === 'collect' || hv === 'stats' ? hv : 'order'); } }
   $('tab-order').addEventListener('click', () => { location.hash = 'order'; });
   $('tab-collect').addEventListener('click', () => { location.hash = 'collect'; });
+  $('tab-stats').addEventListener('click', () => { location.hash = 'stats'; });
   addEventListener('hashchange', fromHash);
 
   /* ---------- 雲端連線設定（加入連結） ---------- */
@@ -377,37 +405,6 @@
     else if (state.filter === 'done') list = doneList;
     list = sortedOrders(list);
 
-    // 品項統計：只在「全部」顯示
-    const showTally = state.filter === 'all';
-    $('tally-sec').hidden = !showTally;
-    if (showTally) {
-      const tally = new Map();
-      for (const o of list) {
-        const k = o.drink + '\u0000' + o.temp + '\u0000' + o.dno;
-        const cur = tally.get(k) || { drink: o.drink, temp: o.temp, dno: o.dno, n: 0, amt: 0 };
-        cur.n++; cur.amt += priceOf(o); tally.set(k, cur);
-      }
-      const tl = $('tally'); tl.textContent = '';
-      if (!tally.size) tl.appendChild(h('div', 'empty', '目前沒有品項'));
-      [...tally.values()].sort((a, b) => b.n - a.n || collator.compare(a.drink, b.drink)).forEach(t => {
-        const el = h('div', 't');
-        el.appendChild(h('span', 'tag ' + (t.temp === '熱' ? 'hot' : 'cold'), t.temp));
-        el.appendChild(h('span', '', t.drink + (t.dno ? '（#' + t.dno + '）' : '')));
-        el.appendChild(h('b', '', '× ' + t.n));
-        if (t.amt) el.appendChild(h('span', 'amt', money(t.amt)));
-        tl.appendChild(el);
-      });
-      const unpriced = list.filter(o => !priceOf(o)).length;
-      const tot = $('total'); tot.textContent = '';
-      if (list.length) {
-        tot.appendChild(h('span', '', '合計'));
-        tot.appendChild(h('b', '', list.length + ' 杯'));
-        tot.appendChild(h('b', 'money', money(sum(list))));
-        if (unpriced) tot.appendChild(h('small', '', '（另有 ' + unpriced + ' 杯未計價）'));
-      }
-      tot.hidden = !list.length;
-    }
-
     $('count-hint').textContent = list.length + ' 筆';
     const box = $('orders'); box.textContent = '';
     if (!state.cfg) { box.appendChild(h('div', 'empty', '請先設定雲端連線')); return; }
@@ -421,15 +418,47 @@
   }
 
   function myIds() { try { return JSON.parse(ls.get('drink-mine') || '[]'); } catch { return []; } }   // 這支手機送出過的訂單
+  function tallyOf(list) {
+    const tally = new Map();
+    for (const o of list) {
+      const k = o.drink + '\u0000' + o.temp + '\u0000' + o.dno;
+      const cur = tally.get(k) || { drink: o.drink, temp: o.temp, dno: o.dno, n: 0, amt: 0 };
+      cur.n++; cur.amt += priceOf(o); tally.set(k, cur);
+    }
+    return [...tally.values()].sort((a, b) => b.n - a.n || collator.compare(a.drink, b.drink));
+  }
+  function renderStats() {
+    const list = state.orders;
+    const tl = $('tally'); tl.textContent = '';
+    const tot = $('total'); tot.textContent = '';
+    $('btn-xlsx').disabled = !list.length;
+    if (!state.cfg || !state.got || !list.length) { tot.hidden = true; tl.appendChild(h('div', 'empty', !state.cfg ? '請先設定雲端連線' : (state.got ? '目前沒有品項' : '載入中…'))); return; }
+    tallyOf(list).forEach(t => {
+      const el = h('div', 't');
+      el.appendChild(h('span', 'tag ' + (t.temp === '熱' ? 'hot' : 'cold'), t.temp));
+      el.appendChild(h('span', '', t.drink + (t.dno ? '（#' + t.dno + '）' : '')));
+      el.appendChild(h('b', '', '× ' + t.n));
+      if (t.amt) el.appendChild(h('span', 'amt', money(t.amt)));
+      tl.appendChild(el);
+    });
+    const unpriced = list.filter(o => !priceOf(o)).length;
+    tot.appendChild(h('span', '', '合計'));
+    tot.appendChild(h('b', '', list.length + ' 杯'));
+    tot.appendChild(h('b', 'money', money(list.reduce((s, o) => s + priceOf(o), 0))));
+    if (unpriced) tot.appendChild(h('small', '', '（另有 ' + unpriced + ' 杯未計價）'));
+    tot.hidden = false;
+  }
   function renderMine() {
     const ids = new Set(myIds());
     const box = $('mine'); box.textContent = '';
     const mine = state.orders.filter(o => ids.has(o.id)).sort((a, b) => b.createdAt - a.createdAt);
-    $('mine-hint').textContent = mine.length ? '共 ' + mine.length + ' 筆' : '送出後會顯示在這裡';
+    const np = state.pending.length;
+    $('mine-hint').textContent = (mine.length + np) ? '共 ' + (mine.length + np) + ' 筆' : '送出後會顯示在這裡';
+    state.pending.forEach(p => box.appendChild(pendingCard(p)));
     if (!mine.length) return;
     mine.forEach(o => box.appendChild(orderCard(o, 'mine', false)));
   }
-  function renderAll() { renderCollect(); renderMine(); }
+  function renderAll() { renderCollect(); renderMine(); renderStats(); }
 
   /* ---------- 九宮格（點選飲料） ---------- */
   const menuItems = () => [...state.menu.values()].sort((a, b) => collator.compare(a.no, b.no));
@@ -508,6 +537,13 @@
 
   /* ---------- 提示音 ---------- */
   $('audio-hint').addEventListener('click', () => unlock(true));
+  TONES.forEach(t => { const o = document.createElement('option'); o.value = t.id; o.textContent = t.name; $('tone').appendChild(o); });
+  $('tone').value = tone;
+  $('tone').addEventListener('change', () => {
+    tone = $('tone').value; ls.set('drink-tone', tone);
+    if (au) { au.src = toneUrl(tone); try { au.load(); } catch {} }
+    unlock(true);                                              // 換了就響一次讓你聽
+  });
   $('btn-test').addEventListener('click', () => {
     unlock(true);
     if (unlocked) toast('🔔 試響中…沒聽到請調高媒體音量、關掉靜音（iPhone 側邊靜音鍵）');
@@ -525,25 +561,67 @@
     catch { window.prompt && 0; showSetup(true); $('cfg-join').value = link; toast('請手動複製上面的連結'); }
   });
 
-  /* ---------- 匯出 CSV ---------- */
-  function csvCell(v) {
-    let s = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;                    // 避免 Excel 把文字當公式執行
-    return '"' + s.replace(/"/g, '""') + '"';
+  /* ---------- 匯出 Excel（.xlsx，不需外部套件） ---------- */
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zipStore(files) {                                   // 只打包、不壓縮的 zip
+    const enc = new TextEncoder(), out = [], cd = [];
+    const u16 = n => [n & 255, (n >> 8) & 255], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+    let off = 0;
+    for (const f of files) {
+      const nm = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data), sz = data.length;
+      const lh = Uint8Array.from([0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0), ...nm]);
+      cd.push(Uint8Array.from([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off), ...nm]));
+      out.push(lh, data); off += lh.length + sz;
+    }
+    const cdSize = cd.reduce((s, x) => s + x.length, 0);
+    const end = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(off), 0, 0]);
+    return new Blob([...out, ...cd, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
-  $('btn-csv').addEventListener('click', () => {
-    const rows = [['流水號', '編號', '冷熱', '飲料編號', '飲料', '價格', '下單時間', '狀態']];
-    sortedOrders(state.orders).forEach(o => rows.push([
-      o.seq || '', o.no, o.temp, o.dno, o.drink, priceOf(o),
-      new Date(o.createdAt).toLocaleString('zh-TW', { hour12: false }), isDone(o) ? '已收單' : '待收單'
-    ]));
-    const csv = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+  const xesc = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function sheetXml(rows, widths) {
+    const col = i => String.fromCharCode(65 + i);
+    const body = rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => {
+      const ref = col(ci) + (ri + 1), st = ri === 0 || (r._bold) ? ' s="1"' : '';
+      if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
+      return '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + xesc(v ?? '') + '</t></is></c>';
+    }).join('') + '</row>').join('');
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' +
+      widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + body + '</sheetData></worksheet>';
+  }
+  function buildXlsx(sheets) {                                 // sheets: [{name, rows, widths}]
+    const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const files = [
+      { name: '[Content_Types].xml', text: X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map((s, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>' },
+      { name: '_rels/.rels', text: X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: 'xl/workbook.xml', text: X + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+        sheets.map((s, i) => '<sheet name="' + xesc(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>' },
+      { name: 'xl/_rels/workbook.xml.rels', text: X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        sheets.map((s, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: 'xl/styles.xml', text: X + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+    ];
+    sheets.forEach((s, i) => files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: sheetXml(s.rows, s.widths) }));
+    return zipStore(files);
+  }
+  $('btn-xlsx').addEventListener('click', () => {
+    const list = sortedOrders(state.orders);
+    if (!list.length) { toast('目前沒有訂單可以匯出', true); return; }
+    const tallyRows = tallyOf(list).map(t => [t.temp, t.dno, t.drink, t.n, t.n ? Math.round(t.amt / t.n) : 0, t.amt]);
+    const totalRow = ['合計', '', '', list.length, '', list.reduce((s, o) => s + priceOf(o), 0)]; totalRow._bold = true;
+    const sum = [['冷熱', '飲料編號', '飲料', '杯數', '單價', '金額'], ...tallyRows, totalRow];
+    const det = [['流水號', '編號', '冷熱', '飲料編號', '飲料', '價格', '下單時間', '狀態']];
+    list.forEach(o => det.push([o.seq || '', /^\d+$/.test(o.no) ? Number(o.no) : o.no, o.temp, o.dno, o.drink, priceOf(o),
+      new Date(o.createdAt).toLocaleString('zh-TW', { hour12: false }), isDone(o) ? '已收單' : '待收單']));
+    const blob = buildXlsx([{ name: '品項統計', rows: sum, widths: [8, 10, 22, 8, 8, 10] }, { name: '訂單明細', rows: det, widths: [8, 8, 8, 10, 22, 8, 20, 10] }]);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.href = URL.createObjectURL(blob);
     const d = new Date();
-    a.download = '飲料訂單-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.csv';
+    a.download = '飲料統計-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('✓ 已匯出 Excel');
   });
 
   /* ---------- 訂單操作（先改畫面，再通知雲端） ---------- */
@@ -570,6 +648,8 @@
     const b = e.target.closest('button[data-a]');
     if (!b) return;
     const id = b.dataset.id, a = b.dataset.a;
+    if (a === 'retry') { const p = state.pending.find(x => x.pid === id); if (p) { p.failed = false; renderMine(); sendOrder(p); } return; }
+    if (a === 'drop') { state.pending = state.pending.filter(x => x.pid !== id); renderMine(); return; }
     if (a === 'recv') {
       disarm();
       await act(id, () => setLocal(id, o => { o.receivedAt = Date.now(); }), () => call('receive', { id }), '', '操作失敗，請再試一次');
@@ -603,7 +683,49 @@
   const form = $('form');
   form.addEventListener('change', () => { $('form-err').textContent = ''; renderPick(); });
 
-  form.addEventListener('submit', async e => {
+  function pendingCard(p) {                                    // 還在送出中（或送出失敗）的訂單
+    const card = h('div', 'order pending' + (p.failed ? ' failed' : ''));
+    card.appendChild(h('div', 'no', '…'));
+    const info = h('div');
+    info.appendChild(h('div', 'drink', p.m.name));
+    const meta = h('div', 'meta');
+    meta.appendChild(h('span', 'tag ' + (p.temp === '熱' ? 'hot' : 'cold'), p.temp));
+    meta.appendChild(h('span', 'status-t', p.failed ? (p.err || '送出失敗') : '送出中…'));
+    info.appendChild(meta); card.appendChild(info);
+    if (p.failed) {
+      const act = h('div', 'act');
+      const r = h('button', 'btn', '重送'); r.dataset.a = 'retry'; r.dataset.id = p.pid; act.appendChild(r);
+      const d = h('button', 'link danger', '放棄'); d.dataset.a = 'drop'; d.dataset.id = p.pid; act.appendChild(d);
+      card.appendChild(act);
+    }
+    return card;
+  }
+  // 背景送出：失敗自動重試 3 次；帶 cid，雲端認得同一張單，重送也不會重複
+  async function sendOrder(p) {
+    let last;
+    for (let k = 0; k < 3; k++) {
+      try {
+        const r = await call('order', { no: '', temp: p.temp, dno: p.m.no, cid: p.pid });
+        const mine = (r.orders || []).find(o => o.seq === r.seq);
+        if (mine) ls.set('drink-mine', JSON.stringify([...myIds(), mine.id].slice(-60)));
+        state.pending = state.pending.filter(x => x !== p);
+        $('f-no').value = r.seq || '';
+        renderMine();
+        toast('✓ 已收到：你的編號是 ' + (r.seq || '') + '・' + p.temp + '・' + p.m.name);
+        return;
+      } catch (ex) {
+        last = ex;
+        if (ex.status === 400 || ex.status === 403 || ex.status === 507) break;     // 重試也沒用
+        await new Promise(r => setTimeout(r, 700 * (k + 1)));
+      }
+    }
+    p.failed = true;
+    p.err = last && last.status === 400 ? '飲料已不在菜單，請放棄後重選' : (last && last.status === 403 ? '團隊通行碼不正確' : '送出失敗：連不到雲端');
+    renderMine();
+    toast('送出失敗，請在下方「我的訂單」按重送', true);
+  }
+
+  form.addEventListener('submit', e => {
     e.preventDefault();
     const err = $('form-err');
     const temp = (form.querySelector('input[name=temp]:checked') || {}).value;
@@ -612,23 +734,14 @@
     if (!temp) { err.textContent = '請選擇冷或熱'; return; }
     if (!m) { err.textContent = '請點選一杯飲料'; return; }
     err.textContent = '';
-    const btn = $('submit');
-    btn.disabled = true; btn.textContent = '送出中…';
-    try {
-      const r = await call('order', { no: '', temp, dno: m.no });
-      const mine = (r.orders || []).find(o => o.seq === r.seq);
-      if (mine) ls.set('drink-mine', JSON.stringify([...myIds(), mine.id].slice(-60)));
-      $('f-no').value = r.seq || (mine && mine.no) || '';
-      toast('✓ 已送出：你的編號是 ' + $('f-no').value + '・' + temp + '・' + m.name);
-      state.pick = '';
-      form.querySelectorAll('input[name=temp]').forEach(r => { r.checked = false; });
-      renderGrid(); renderMine();
-    } catch (ex) {
-      err.textContent = ex.status === 400 ? '這個飲料已經不在菜單裡了，請重新選一杯' : (ex.status === 403 ? '團隊通行碼不正確' : '送出失敗：連不到雲端，請確認網路後再試一次');
-      toast('送出失敗', true);
-    } finally {
-      btn.disabled = false; btn.textContent = '送出訂單';
-    }
+    // 先在畫面上顯示「送出中」並立刻清空表單，背景再送；不用等雲端回應就能點下一杯
+    const p = { pid: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), temp, m, failed: false };
+    state.pending.push(p);
+    state.pick = '';
+    form.querySelectorAll('input[name=temp]').forEach(r => { r.checked = false; });
+    renderGrid(); renderMine();
+    toast('✓ 已送出：' + temp + '・' + m.name + '（取號中…）');
+    sendOrder(p);
   });
 
   /* ---------- 啟動 ---------- */

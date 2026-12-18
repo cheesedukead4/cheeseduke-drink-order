@@ -52,6 +52,7 @@
   <nav class="tabs" role="tablist" aria-label="功能">
     <button id="tab-order" role="tab" aria-selected="true" aria-controls="view-order">點餐</button>
     <button id="tab-collect" role="tab" aria-selected="false" aria-controls="view-collect">收單 <span id="badge" class="badge" hidden>0</span></button>
+    <button id="tab-stats" role="tab" aria-selected="false" aria-controls="view-stats">統計</button>
   </nav>
 
   <!-- 點餐 -->
@@ -88,8 +89,8 @@
       <span class="chips">
         <button id="btn-sound" class="chip" type="button" aria-pressed="true">🔔 提示音</button>
         <button id="btn-test" class="chip" type="button">試響</button>
+        <select id="tone" class="chip tone" aria-label="選擇鈴聲"></select>
         <button id="btn-invite" class="chip" type="button">複製加入連結</button>
-        <button id="btn-csv" class="chip" type="button">匯出 CSV</button>
       </span>
     </div>
     <button id="audio-hint" class="note audio-hint" type="button" hidden>🔔 鈴聲還沒啟用 — 點這裡啟用並試響一次（手機請調高媒體音量、關掉靜音）</button>
@@ -112,16 +113,22 @@
         <button class="chip" data-s="no" aria-pressed="false">依編號</button>
       </div>
     </div>
-    <div id="tally-sec" hidden>
-      <h2>品項統計</h2>
-      <div id="total" class="total" hidden></div>
-      <div id="tally" class="tally"></div>
-    </div>
     <h2>訂單 <small id="count-hint"></small></h2>
     <div id="orders" class="list"></div>
     <div id="clear-box" class="clear-box" hidden>
       <button id="btn-clear" class="link danger" type="button">結束活動：封存並清空所有訂單</button>
     </div>
+  </section>
+
+  <!-- 統計 -->
+  <section id="view-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
+    <div class="who">
+      <span><b>品項統計</b>・全部訂單</span>
+      <span class="chips"><button id="btn-xlsx" class="chip primary" type="button">⬇ 匯出 Excel</button></span>
+    </div>
+    <div id="total" class="total" hidden></div>
+    <div id="tally" class="tally"></div>
+    <p class="hint-p">Excel 檔有兩張工作表：「品項統計」（各飲料杯數與金額）、「訂單明細」（每一筆訂單）。</p>
   </section>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
