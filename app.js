@@ -13,7 +13,6 @@
   const state = {
     orders: [], menu: new Map(), got: false, v: 0,
     cfg: loadCfg(),
-    token: ls.get('drink-token') || '',
     filter: 'pending', sort: 'time',
     armed: null, armTimer: 0, busy: new Set(),
     pick: '', menuDirty: false, gridSig: '',
@@ -26,7 +25,8 @@
   const key = s => norm(s).replace(/^0+(?=\d)/, '');          // "01" 與 "1" 視為同一個編號
   const money = n => 'NT$ ' + Math.round(n || 0).toLocaleString('en-US');
   const isDone = o => !!o.receivedAt;
-  const canEdit = () => !!state.token;
+  const canEdit = () => !!state.cfg;                          // 沒有 PIN：連上雲端的人都能收單
+  const inCollect = () => !$('view-collect').hidden;          // 目前停在「收單」分頁
   const priceOf = o => o.price || 0;
 
   function h(tag, cls, text) {
@@ -95,6 +95,7 @@
     $('tab-collect').setAttribute('aria-selected', String(collect));
     $('view-order').hidden = collect;
     $('view-collect').hidden = !collect;
+    if (state.cfg) { renderCollect(); if (collect) wake(); poll(false); schedule(); }   // 進出收單頁：更新頻率跟著換
   }
   function fromHash() { if (!location.hash.startsWith('#join=')) setView(location.hash === '#collect' ? 'collect' : 'order'); }
   $('tab-order').addEventListener('click', () => { location.hash = 'order'; });
@@ -131,8 +132,8 @@
   $('status').addEventListener('click', () => showSetup($('setup').hidden));
   $('cfg-close').addEventListener('click', () => showSetup(false));
   $('cfg-clear').addEventListener('click', () => {
-    ls.del('drink-cfg'); ls.del('drink-token'); ls.del('drink-last');
-    state.cfg = null; state.token = ''; state.orders = []; state.menu = new Map(); state.got = false; state.v = 0;
+    ls.del('drink-cfg'); ls.del('drink-last');
+    state.cfg = null; state.orders = []; state.menu = new Map(); state.got = false; state.v = 0;
     setStatus('setup'); showSetup(true); renderMenu(); renderAll();
   });
   $('cfg-save').addEventListener('click', () => {
@@ -156,7 +157,7 @@
   /* ---------- 與雲端溝通 ---------- */
   async function call(action, payload) {
     if (!state.cfg) throw Object.assign(new Error('not configured'), { status: 0 });
-    const body = JSON.stringify(Object.assign({ action, team: state.cfg.team, collector: state.token || undefined }, payload || {}));
+    const body = JSON.stringify(Object.assign({ action, team: state.cfg.team }, payload || {}));
     // text/plain 可以避免瀏覽器先送 CORS 預檢，Apps Script 才收得到
     const r = await fetch(state.cfg.url, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store' });
     let j = null;
@@ -164,7 +165,6 @@
     if (!j) throw Object.assign(new Error('bad response'), { status: 502 });
     if (!j.ok) {
       const code = j.code || 400;
-      if (code === 401 && state.token && action !== 'login') logout(true);
       throw Object.assign(new Error(j.error || 'error'), { status: code });
     }
     if (Array.isArray(j.orders)) applyState(j);
@@ -203,7 +203,7 @@
     if (state.known && !fromCache) {
       let added = 0;
       for (const o of state.orders) if (!state.known.has(o.id)) { state.fresh.set(o.id, Date.now()); added++; }
-      if (added && canEdit() && state.sound) chime();
+      if (added && inCollect() && state.sound) chime();
     }
     state.known = ids;
     for (const [id, t] of state.fresh) if (Date.now() - t > 4000 || !ids.has(id)) state.fresh.delete(id);
@@ -229,10 +229,10 @@
       else if (failStreak >= 2) { setStatus('error'); showConn('雲端暫時沒有回應，會自動重試。'); }
     } finally { polling = false; }
   }
-  // 收單人要即時（2 秒）；點餐人只需要看自己的訂單狀態，放慢到 6 秒，避免很多人同時開著把 Apps Script 塞滿
+  // 停在「收單」分頁的人要即時（2 秒）；點餐的人只需要看自己的訂單狀態，放慢到 6 秒，避免很多人同時開著把 Apps Script 塞滿
   function schedule() {
     clearTimeout(pollTimer);
-    const ms = canEdit() ? (document.hidden ? 8000 : 2000) : (document.hidden ? 20000 : 6000);
+    const ms = inCollect() ? (document.hidden ? 8000 : 2000) : (document.hidden ? 20000 : 6000);
     pollTimer = setTimeout(async () => { await poll(false); schedule(); }, ms);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(false); schedule(); } });
@@ -310,14 +310,13 @@
     const badge = $('badge');
     badge.textContent = pendList.length;
     badge.hidden = pendList.length === 0;
-    document.title = (canEdit() && pendList.length ? '(' + pendList.length + ') ' : '') + '飲料點餐系統';
+    document.title = (inCollect() && pendList.length ? '(' + pendList.length + ') ' : '') + '飲料點餐系統';
 
     const ed = canEdit();
-    $('login').hidden = ed;
     $('who').hidden = !ed;
     $('editor').hidden = !ed;
     $('clear-box').hidden = !ed;
-    $('audio-hint').hidden = !(ed && state.sound && !audioOn());
+    $('audio-hint').hidden = !(ed && inCollect() && state.sound && !audioOn());
     $('btn-sound').setAttribute('aria-pressed', String(state.sound));
 
     let list = all;
@@ -449,31 +448,7 @@
     finally { btn.disabled = false; }
   });
 
-  /* ---------- 收單人登入 ---------- */
-  function logout(expired) {
-    state.token = ''; ls.del('drink-token');
-    renderAll();
-    if (expired) toast('登入已失效，請重新輸入收單 PIN', true);
-  }
-  $('login-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const pin = $('pin').value.trim();
-    const err = $('login-err');
-    if (!pin) { err.textContent = '請輸入 PIN'; return; }
-    if (!state.cfg) { err.textContent = '請先設定雲端連線'; return; }
-    try {
-      const j = await call('login', { pin });
-      state.token = j.token; ls.set('drink-token', j.token);
-      $('pin').value = ''; err.textContent = '';
-      wake();
-      renderAll(); renderMenu();
-      toast('已進入收單人模式');
-      setTimeout(chime, 150);                                  // 試響一次，確認鈴聲有開
-    } catch (ex) {
-      err.textContent = ex.status === 429 ? '嘗試次數太多，請 10 分鐘後再試' : (ex.status === 401 ? 'PIN 不正確' : (ex.status === 403 ? '團隊通行碼不正確' : '連不到雲端，請稍後再試'));
-    }
-  });
-  $('btn-logout').addEventListener('click', () => logout(false));
+  /* ---------- 提示音 ---------- */
   $('btn-sound').addEventListener('click', () => {
     state.sound = !state.sound; ls.set('drink-sound', state.sound ? '1' : '0');
     $('btn-sound').setAttribute('aria-pressed', String(state.sound));
@@ -541,7 +516,7 @@
     } else if (a === 'del' || a === 'cancel') {
       if (state.armed !== id) { arm(id); return; }
       disarm();
-      await act(id, () => { state.orders = state.orders.filter(o => o.id !== id); }, () => call('cancel', { id }),
+      await act(id, () => { state.orders = state.orders.filter(o => o.id !== id); }, () => call('cancel', { id, collect: a === 'del' }),
         a === 'del' ? '已刪除訂單' : '已取消訂單', '刪除失敗（已收單的訂單只有收單人能刪）');
     }
   }

@@ -83,25 +83,12 @@
 
   <!-- 收單 -->
   <section id="view-collect" role="tabpanel" aria-labelledby="tab-collect" hidden>
-    <div id="login" class="card login">
-      <p>輸入收單 PIN 才能按「已收單」、編輯菜單。（PIN 只有管理雲端後端的人知道）</p>
-      <form id="login-form" autocomplete="off">
-        <div class="field">
-          <label class="lbl" for="pin">收單 PIN</label>
-          <input id="pin" type="password" inputmode="numeric" maxlength="20" autocomplete="off">
-        </div>
-        <button class="btn" type="submit">登入</button>
-      </form>
-      <div id="login-err" class="err" role="alert" style="margin:8px 0 0"></div>
-    </div>
-
     <div id="who" class="who" hidden>
-      <span><b>收單人模式</b></span>
+      <span><b>收單</b>・有新訂單會響鈴</span>
       <span class="chips">
         <button id="btn-sound" class="chip" type="button" aria-pressed="true">🔔 提示音</button>
         <button id="btn-invite" class="chip" type="button">複製加入連結</button>
         <button id="btn-csv" class="chip" type="button">匯出 CSV</button>
-        <button id="btn-logout" class="chip" type="button">登出</button>
       </span>
     </div>
     <div id="audio-hint" class="note" hidden>🔔 鈴聲還沒啟用：在畫面上點一下任何地方就會啟用，之後有人點餐就會響。</div>
