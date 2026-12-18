@@ -312,7 +312,7 @@
     info.appendChild(d);
     const meta = h('div', 'meta');
     meta.appendChild(h('span', 'tag ' + (o.temp === '熱' ? 'hot' : 'cold'), o.temp));
-    if (o.seq) meta.appendChild(h('span', 'seq', '#' + o.seq));
+    if (o.seq && String(o.seq) !== o.no) meta.appendChild(h('span', 'seq', '#' + o.seq));   // 編號就是流水號時不重複顯示
     if (!mini) {
       if (o.createdAt) meta.appendChild(h('span', '', fmtTime(o.createdAt)));
       if (priceOf(o)) meta.appendChild(h('span', '', money(priceOf(o))));
@@ -420,13 +420,13 @@
     list.forEach(o => box.appendChild(orderCard(o, 'collect', mini)));
   }
 
+  function myIds() { try { return JSON.parse(ls.get('drink-mine') || '[]'); } catch { return []; } }   // 這支手機送出過的訂單
   function renderMine() {
-    const q = key($('f-no').value);
+    const ids = new Set(myIds());
     const box = $('mine'); box.textContent = '';
-    if (!q) { $('mine-hint').textContent = '輸入上方編號即可查看'; return; }
-    const mine = state.orders.filter(o => key(o.no) === q).sort((a, b) => b.createdAt - a.createdAt);
-    $('mine-hint').textContent = mine.length ? '編號 ' + $('f-no').value.trim() + '・共 ' + mine.length + ' 筆' : '';
-    if (!mine.length) { box.appendChild(h('div', 'empty', '這個編號還沒有訂單')); return; }
+    const mine = state.orders.filter(o => ids.has(o.id)).sort((a, b) => b.createdAt - a.createdAt);
+    $('mine-hint').textContent = mine.length ? '共 ' + mine.length + ' 筆' : '送出後會顯示在這裡';
+    if (!mine.length) return;
     mine.forEach(o => box.appendChild(orderCard(o, 'mine', false)));
   }
   function renderAll() { renderCollect(); renderMine(); }
@@ -601,28 +601,25 @@
 
   /* ---------- 點餐表單 ---------- */
   const form = $('form');
-  { const v = ls.get('drink-no'); if (v) $('f-no').value = v; }
-  $('f-no').addEventListener('input', renderMine);
-  $('f-no').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   form.addEventListener('change', () => { $('form-err').textContent = ''; renderPick(); });
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const err = $('form-err');
-    const no = $('f-no').value.trim();
     const temp = (form.querySelector('input[name=temp]:checked') || {}).value;
     const m = state.menu.get(state.pick);
     if (!state.cfg) { err.textContent = '請先設定雲端連線（右上角）'; return; }
-    if (!no) { err.textContent = '請填寫你的編號'; return; }
     if (!temp) { err.textContent = '請選擇冷或熱'; return; }
     if (!m) { err.textContent = '請點選一杯飲料'; return; }
     err.textContent = '';
     const btn = $('submit');
     btn.disabled = true; btn.textContent = '送出中…';
     try {
-      const r = await call('order', { no, temp, dno: m.no });
-      ls.set('drink-no', no);
-      toast('✓ 已送出' + (r.seq ? '（第 ' + r.seq + ' 號）' : '') + '：' + no + '・' + temp + '・' + m.name);
+      const r = await call('order', { no: '', temp, dno: m.no });
+      const mine = (r.orders || []).find(o => o.seq === r.seq);
+      if (mine) ls.set('drink-mine', JSON.stringify([...myIds(), mine.id].slice(-60)));
+      $('f-no').value = r.seq || (mine && mine.no) || '';
+      toast('✓ 已送出：你的編號是 ' + $('f-no').value + '・' + temp + '・' + m.name);
       state.pick = '';
       form.querySelectorAll('input[name=temp]').forEach(r => { r.checked = false; });
       renderGrid(); renderMine();

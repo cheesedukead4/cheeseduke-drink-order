@@ -58,8 +58,8 @@
   <section id="view-order" role="tabpanel" aria-labelledby="tab-order">
     <form id="form" class="card" novalidate autocomplete="off">
       <div class="field">
-        <label class="lbl" for="f-no">你的編號</label>
-        <input id="f-no" type="text" maxlength="12" inputmode="numeric" pattern="[0-9]*" placeholder="例如 12" enterkeyhint="done" autocomplete="off">
+        <label class="lbl" for="f-no">你的編號 <small>（送出後自動產生）</small></label>
+        <input id="f-no" type="text" readonly tabindex="-1" placeholder="按「送出訂單」後自動編號" autocomplete="off">
       </div>
       <div class="field">
         <div class="lbl" id="temp-lbl">冷熱</div>
